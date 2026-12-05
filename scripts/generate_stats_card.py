@@ -10,7 +10,7 @@ Usage:
     GH_TOKEN=... GH_USERNAME=TromBoloN python scripts/generate_stats_card.py
     python scripts/generate_stats_card.py --demo        # fake data, no token
 
-Only the Python standard library is used. The painted plates and coins under the numbers
+Only the Python standard library is used. The painted plates under the numbers
 are baked once by scripts/render_dossier.py into scripts/baked/.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dossier_style import (  # noqa: E402
-    AMBER, COPPER_LO, CREAM, MUTED, RED, RED_DIM, RED_HI, display, doc, tag,
+    AMBER, COPPER_LO, CREAM, MUTED, RED, RED_DIM, RED_HI, coin, display, doc, tag,
 )
 
 API_URL = "https://api.github.com/graphql"
@@ -215,7 +215,6 @@ ACTIVITY_PLATES = {
     "grid": ((320, 14, WIDTH - 334, TOP_H), "red"),
     "languages": ((14, TOP_H + 24, WIDTH - 28, HEIGHT - TOP_H - 34), "copper"),
 }
-COIN_R = 11  # streak coin; baked as coin-<tier>.png spanning 2 * COIN_R + 30 (glow included)
 BAKED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baked")
 
 
@@ -227,7 +226,7 @@ def baked(name: str) -> str:
             data = base64.b64encode(handle.read()).decode()
     except OSError:
         sys.exit(f"Missing {path}; run scripts/render_dossier.py once to bake it.")
-    return f"data:image/{'png' if name.endswith('.png') else 'jpeg'};base64,{data}"
+    return f"data:image/jpeg;base64,{data}"
 
 
 def panel(name: str) -> tuple[int, int, int, int]:
@@ -252,9 +251,7 @@ def render_activity(stats: dict) -> str:
         if i == 1:  # streak coin climbs the tiers like the game's coins
             streak = stats["current"]
             tier = "orange" if streak >= 30 else "blue" if streak >= 7 else "black"
-            span = 2 * COIN_R + 30
-            out.append(f'<image href="{baked(f"coin-{tier}.png")}" x="{ix + 120 - span / 2}" '
-                       f'y="{y - 13 - span / 2}" width="{span}" height="{span}"/>')
+            out.append(coin(ix + 120, y - 13, 11, tier, glow=tier != "black"))
         if i < 2:
             out.append(f'<rect class="cr" x="{ix + 22}" y="{y + 14}" width="{iw - 44}" height="1.5" fill="{COPPER_LO}"/>')
 

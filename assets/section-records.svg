@@ -6,6 +6,15 @@
 @keyframes lamp{0%,100%{opacity:1}44%{opacity:.15}50%{opacity:1}56%{opacity:.15}62%{opacity:1}}
 .sweep{animation:sweep 6s steps(30) infinite}
 @keyframes sweep{from{transform:translateY(0)}to{transform:translateY(var(--h))}}
+.roll{animation:roll 2.6s linear infinite}
+@keyframes roll{from{transform:translateY(0)}to{transform:translateY(var(--h))}}
+.flip{animation:flip 6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes flip{0%,84%,100%{transform:scaleX(1)}88%{transform:scaleX(.04)}92%{transform:scaleX(1)}}
+.gl{opacity:0;animation:gl 5s steps(1) infinite}
+@keyframes gl{0%,89%,100%{opacity:0;transform:none}90%{opacity:1;transform:translateX(var(--dx))}92%{transform:translateX(calc(var(--dx) * -.6))}94%{transform:translateX(calc(var(--dx) * .3))}95%{opacity:0}}
+.rise{animation:rise 6s linear infinite}
+@keyframes rise{0%{transform:translate(0,0);opacity:0}15%{opacity:1}70%{opacity:.8}100%{transform:translate(var(--dx),var(--dy));opacity:0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style><defs>
 <filter id="glow-soft" x="-40%" y="-40%" width="180%" height="180%">
   <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="b"/>

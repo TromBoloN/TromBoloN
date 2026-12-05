@@ -4,37 +4,37 @@ plus the painted background of the live activity panel.
 
 Edit PROFILE below, then run (needs numpy + Pillow, and internet for the avatar):
     python scripts/render_dossier.py [output dir]
-and commit assets/ and scripts/baked/. Metal, paper, thread, coins and the project scenes are
-painted by textures.py and baked to JPEG; the text on top stays SVG. The live numbers on the
-activity panel come from generate_stats_card.py (daily workflow, standard library only).
+and commit assets/ and scripts/baked/. Metal, thread, worn print, the avatar and the project
+scenes are painted by textures.py and baked to JPEG; text, coins and animations stay SVG.
+The live numbers on the activity panel come from generate_stats_card.py (daily workflow,
+standard library only).
 """
 from __future__ import annotations
 
 import os
+import random
 import sys
 import textwrap
 import urllib.request
 
 import numpy as np
-from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import textures as tx  # noqa: E402
 from dossier_style import (  # noqa: E402
-    AMBER, COPPER_LO, CREAM, MUTED, RED, RED_HI, SUBJECT_ID, display, display_width, doc, small, tag,
+    AMBER, COPPER_LO, CREAM, MUTED, OUTLINE, RED, RED_HI, SUBJECT_ID, coin, display, display_width, doc,
+    e, small, tag,
 )
-from generate_stats_card import ACTIVITY_PLATES, BAKED, COIN_R, HEIGHT, RIM, WIDTH  # noqa: E402
+from generate_stats_card import ACTIVITY_PLATES, BAKED, HEIGHT, RIM, WIDTH  # noqa: E402
 
 PROFILE = {
     "name": "ARIF ABDURRAHMAN SIDDIQ",
     "alias": "TROMBOLON",
     "level": "013",  # public repos; bump when it changes
-    "avatar": "https://github.com/TromBoloN.png?size=460",
+    "avatar": "https://github.com/TromBoloN.png?size=920",  # GitHub sends the largest it has
     "quote": "Usually builds for the web. Getting into system architecture.",
     "slogan": "MOSTLY BACKEND, SOMETIMES MAPS",
-    "monogram": "T",
-    "ring": ["PYTHON", "DJANGO", "NEXT.JS", "SUPABASE", "POSTGRES", "FASTAPI", "LEAFLET"],
     "projects": [  # art: stage | desk | qr | map (painted scenes in textures.py)
         {"file": "project-01.svg", "art": "stage", "active": True,
          "title": "MIT-WEEK 2026", "sub": "COMPETITION PORTAL",
@@ -69,14 +69,26 @@ PROFILE = {
 W = 860
 GOLD = "url(#gold)"
 ARTS = {"stage": tx.stage_art, "desk": tx.desk_art, "qr": tx.qr_art, "map": tx.map_art, "static": tx.static_art}
+# Enggang (rhinoceros hornbill) head facing right, in a -1..1 box: upturned casque, long
+# down-curved bill; the eye, the casque seam and the gape are cut out.
+HORNBILL = (
+    "M-.72 .82C-.78 .4-.78 .02-.68-.2C-.6-.38-.45-.5-.28-.48"
+    "C-.05-.5 .25-.56 .48-.66C.56-.74 .6-.86 .64-.92C.71-.9 .74-.78 .7-.64"
+    "C.66-.52 .62-.46 .6-.4C.76-.26 .9-.02 1 .32C.88 .14 .6 .05 .3 .07"
+    "C.1 .08-.08 .1-.2 .12C-.3 .3-.33 .56-.3 .82Z"
+    "M-.345-.22A.075 .075 0 1 0-.495-.22A.075 .075 0 1 0-.345-.22Z"
+    "M-.22-.34C.05-.38 .32-.44 .58-.48C.32-.4 .05-.34-.22-.3Z"
+    "M-.18 .02C.15-.02 .52-.01 .9 .2C.5 .03 .15 .03-.18 .05Z"
+)
 
 
 def canvas(w, h, s, seed):
     return tx.machinery(round(w * s), round(h * s), s, seed)
 
 
-def background(img, w, h, quality=84) -> str:
-    return (f'<image href="{tx.to_jpeg_uri(img, quality)}" x="0" y="0" width="{w}" height="{h}" '
+def background(img, w, h, quality=84, ident="") -> str:
+    ref = f' id="{ident}"' if ident else ""
+    return (f'<image{ref} href="{tx.to_jpeg_uri(img, quality)}" x="0" y="0" width="{w}" height="{h}" '
             f'preserveAspectRatio="none"/>')
 
 
@@ -86,7 +98,7 @@ def art_into(img, kind, box, s, seed, shade=False):
     art = ARTS[kind](int(w * s), int(h * s), s, seed)
     if shade:
         u = np.linspace(0, 1, art.shape[1], dtype=np.float32)
-        art = art * (1 - 0.65 * tx.smoothstep(0.9, 0.2, u))[None, :, None]
+        art = art * (1 - 0.7 * tx.smoothstep(0.6, 0.05, u))[None, :, None]
     return tx.recess(img, box, s, art)
 
 
@@ -107,18 +119,80 @@ def lamp(kind, box) -> str:
 
 
 # --------------------------------------------------------------------------
-# Hero: ID card + film strip of five banners
+# Hero: portrait ID card + film strip of five wide banners
 # --------------------------------------------------------------------------
+CARD = (14, 12, 300, 424)   # ID card plate
+ART = (24, 22, 280, 404)    # its art window (CARD inside the rim)
+STRIP = (326, 8, 520, 432)  # film strip plate
+
+
+def gold(x, y, text, size, rot=0) -> str:
+    """Small plain gold Anton; rot=-90 reads up a card edge, 90 reads down."""
+    return (f'<text class="d" transform="translate({x} {y}) rotate({rot})" font-size="{size}" '
+            f'fill="{AMBER}" stroke="{OUTLINE}" stroke-width="2.2" paint-order="stroke" letter-spacing="1.5">{e(text)}</text>')
+
+
+def glitch(box, seed) -> str:
+    """Every few seconds, slices of the card (the #bg image) jump sideways with a red/cyan tint."""
+    rng = random.Random(seed)
+    x, y, w, h = box
+    out = []
+    for i in range(4):
+        sy, sh = y + rng.uniform(0.15, 0.9) * h, rng.uniform(4, 14)
+        dx = rng.choice((-1, 1)) * rng.uniform(3, 8)
+        out.append(
+            f'<clipPath id="gl{i}"><rect x="{x}" y="{sy:.0f}" width="{w}" height="{sh:.0f}"/></clipPath>'
+            f'<g class="gl" style="--dx:{dx:.0f}px;animation-delay:{0.06 * i:.2f}s" clip-path="url(#gl{i})">'
+            f'<use href="#bg"/><rect x="{x}" y="{sy:.0f}" width="{w}" height="{sh:.0f}" '
+            f'fill="{("#ff2030", "#20e0ff")[i % 2]}" opacity=".35" style="mix-blend-mode:screen"/></g>')
+    return "".join(out)
+
+
+def embers(origin, box, seed, n=22) -> str:
+    """Glowing embers drifting up from `origin` (and a few from low in the card), clipped to `box`."""
+    rng = random.Random(seed)
+    x, y, w, h = box
+    out = []
+    for i in range(n):
+        if i % 3:
+            px, py = origin[0] + rng.uniform(-30, 30), origin[1] + rng.uniform(-15, 40)
+        else:
+            px, py = x + rng.uniform(0.1, 0.9) * w, y + rng.uniform(0.6, 0.95) * h
+        t = rng.uniform(4, 8)
+        out.append(f'<circle class="rise" cx="{px:.1f}" cy="{py:.1f}" r="{rng.uniform(4.5, 8):.1f}" fill="url(#ember)" '
+                   f'style="--dx:{rng.uniform(5, 40):.0f}px;--dy:{-rng.uniform(90, 220):.0f}px;'
+                   f'animation-duration:{t:.1f}s;animation-delay:{-rng.uniform(0, t):.1f}s"/>')
+    # hot core with a soft halo, screened so they glow over the fire instead of blending into it
+    return (f'<radialGradient id="ember"><stop offset="0" stop-color="#fffbe6"/><stop offset=".18" stop-color="#ffd36a"/>'
+            f'<stop offset=".4" stop-color="#ff7a1a" stop-opacity=".55"/><stop offset="1" stop-color="#ff3d0a" stop-opacity="0"/></radialGradient>'
+            f'<clipPath id="art"><rect x="{x}" y="{y}" width="{w}" height="{h}"/></clipPath>'
+            f'<g clip-path="url(#art)" style="mix-blend-mode:screen">{"".join(out)}</g>')
+
+
+def live_static(box) -> str:
+    """Dead-channel noise over a banner (turbulence with a stepping seed) and a rolling band."""
+    x, y, w, h = box
+    k = int(y)  # unique ids per slot
+    return (f'<filter id="tv{k}" x="0" y="0" width="100%" height="100%">'
+            f'<feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="1" seed="1">'
+            f'<animate attributeName="seed" values="1;7;3;9;5;2" dur=".6s" calcMode="discrete" repeatCount="indefinite"/>'
+            f'</feTurbulence><feColorMatrix type="saturate" values="0"/></filter>'
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" filter="url(#tv{k})" opacity=".5"/>'
+            f'<clipPath id="tc{k}"><rect x="{x}" y="{y}" width="{w}" height="{h}"/></clipPath>'
+            f'<g clip-path="url(#tc{k})"><rect class="roll" style="--h:{h + 24}px" x="{x}" y="{y - 12}" '
+            f'width="{w}" height="12" fill="#fff" opacity=".1"/></g>')
+
+
 def banner(project: dict | None, box) -> str:
     x, y, w, h = box
     if project is None:
-        return (display(x + w / 2, y + h / 2 + 4, "SLOT VACANT", 18, "#b4b1ba", "middle", 2)
-                + small(x + w / 2, y + h / 2 + 19, "awaiting next project", 9, "#9e9ba4", "middle"))
+        return (live_static(box) + display(x + w / 2, y + h / 2 + 5, "SLOT VACANT", 22, "#b4b1ba", "middle", 2)
+                + small(x + w / 2, y + h / 2 + 21, "awaiting next project", 10, "#9e9ba4", "middle"))
     active = project["active"]
-    title = display(x + 12, y + h / 2 + 6, project["title"], 22 if len(project["title"]) < 9 else 18,
-                    GOLD if active else CREAM, spacing=1)
+    title = display(x + 14, y + h / 2 + 8, project["title"], 26, GOLD if active else CREAM, spacing=1)
     return ((f'<g filter="url(#glow-soft)">{title}</g>' if active else title)
-            + display(x + 13, y + h / 2 + 20, project["sub"], 9.5, AMBER if active else "#c9b9a0", spacing=1.5))
+            + display(x + 15, y + h / 2 + 24, project["sub"], 11, AMBER if active else "#c9b9a0", spacing=1.5)
+            + lamp(project["art"], box))
 
 
 def fetch_avatar() -> bytes | None:
@@ -127,60 +201,57 @@ def fetch_avatar() -> bytes | None:
         with urllib.request.urlopen(req, timeout=20) as response:
             return response.read()
     except OSError as err:
-        print(f"avatar download failed ({err}); drawing the coin instead", file=sys.stderr)
+        print(f"avatar download failed ({err}); the card shows static instead", file=sys.stderr)
         return None
 
 
 def render_hero(face: bytes | None) -> str:
     h, s = 448, 1.6
+    x, y, w, ah = ART
     img = canvas(W, h, s, 21)
 
-    # header strip, with a scrap collage behind the alias
-    img, _ = tx.put_plate(img, (14, 12, 548, 46), s, 5, c=10, rim=5, panel=(0.045, 0.04, 0.05),
+    # ID card: gunmetal frame, full-bleed red-duotone avatar, worn title, red thread
+    img, _ = tx.put_plate(img, CARD, s, 5, metal="gunmetal", panel=(0.03, 0.02, 0.02), c=8, rim=10,
                           screws=False, groove=False)
-    logo = tx.poly_mask(img.shape[1], img.shape[0],
-                        [(px * s, py * s) for px, py in ((300, 18), (544, 18), (556, 30), (556, 52), (300, 52))])
-    img = tx.collage(img, (296, 10, 270, 50), s, 3, n=9, clip=logo, sizes=(36, 90, 18, 44))
-    img = img * (1 - 0.45 * logo)[..., None]
+    pw, ph = int(w * s), int(ah * s)
+    art = tx.halftone(tx.ink_avatar(face, pw, ph), s, 3.2, 0.25) if face else tx.static_art(pw, ph, s, 9)
+    v = np.linspace(0, 1, ph, dtype=np.float32)[:, None, None]
+    art = tx.vignette(art * (1 - 0.8 * tx.smoothstep(0.3, 0.0, v) - 0.75 * tx.smoothstep(0.75, 1.0, v)), 0.5)
+    fire = (art[..., 0] > 0.7) & (art[..., 1] > 0.3) & (art[..., 2] < 0.35)  # the orange burn
+    fy, fx = np.argwhere(fire).mean(0) / s if fire.any() else (ah * 0.45, w * 0.6)
+    img = tx.recess(img, ART, s, art)
+    size = (w - 20) * 100 / tx.font(100).getlength(PROFILE["alias"])  # title fills the card width
+    img = tx.distressed_text(img, PROFILE["alias"], x + 10, y + 10, size, (0.80, 0.12, 0.09), s, 13, anchor="lt")
+    under = y + 10 + tx.font(round(size * s)).getbbox(PROFILE["alias"], anchor="lt")[3] / s  # title bottom
+    img = tx.stitch_border(img, CARD, 5, s, 2)
 
-    # ID card: sewn paper frame, collage, avatar badge, personal coin
-    img, inner = tx.stitched_card(img, (14, 64, 548, 370), 14, s, 2)
-    img = tx.inner_shadow(tx.collage(img, (28, 78, 520, 342), s, 8, clip=inner), inner, s, 8, 0.8)
-    if face:
-        img = tx.avatar_badge(img, 298, 243, 132, s, tx.halftone(tx.ink_avatar(face, int(264 * s)), s, 3.2, 0.22), 4)
-    else:
-        img = tx.coin(img, 298, 243, 80, s, "orange", PROFILE["monogram"], PROFILE["ring"], 9)
-    img = tx.coin(img, 88, 368, 52, s, "orange", PROFILE["monogram"], PROFILE["ring"], 9)
-
-    # film strip: five banners, the empty slot shows static
-    img, _ = tx.put_plate(img, (574, 8, 240, 432), s, 6, metal="steel", panel=(0.05, 0.055, 0.07),
-                          c=6, rim=24, screws=False, groove=False)
-    img = tx.punch_holes(img, [(hx, hy, 10, 11) for hx in (581, 797) for hy in range(20, 424, 18)], s)
+    # film strip: five wide banners, the empty slot shows static
+    sx, sy, sw, sh = STRIP
+    img, _ = tx.put_plate(img, STRIP, s, 6, metal="gunmetal", panel=(0.04, 0.035, 0.04), c=6, rim=24,
+                          screws=False, groove=False)
+    img = tx.punch_holes(img, [(hx, hy, 10, 11) for hx in (sx + 7, sx + sw - 17)
+                               for hy in range(sy + 12, sy + sh - 14, 18)], s)
     slots = (PROFILE["projects"] + [None] * 5)[:5]
-    boxes = [(604, 38 + i * 76, 180, 68) for i in range(5)]
+    boxes = [(sx + 30, sy + 30 + i * 76, sw - 60, 68) for i in range(5)]
     for i, (project, box) in enumerate(zip(slots, boxes)):
         img = art_into(img, project["art"] if project else "static", box, s, 30 + i, shade=project is not None)
 
-    out = [background(img, W, h)]
-    out.append(display(26, 47, "LV", 14, CREAM, extra='font-style="italic"'))
-    out.append(display(46, 49, PROFILE["level"], 30, CREAM, spacing=1))
-    out.append(display(112, 47, "NO.", 13, MUTED, extra='font-style="italic"'))
-    out.append(display(136, 47, SUBJECT_ID, 20, CREAM, spacing=1, extra='font-style="italic"'))
-    out.append(f'<g filter="url(#glow-soft)">{display(548, 46, PROFILE["alias"], 26, GOLD, "end", 2)}</g>')
-
-    bx, by, bw = 154, 368, 380
-    out.append(f'<rect x="{bx}" y="{by}" width="{bw}" height="44" fill="#000" opacity=".8" stroke="{COPPER_LO}"/>')
-    out.append(display(bx + 12, by + 18, PROFILE["name"], 12, AMBER, spacing=1.5))
-    out.append(small(bx + 12, by + 35, PROFILE["quote"], 13, CREAM))
-    out.append(f'<polygon class="lamp" points="{bx + bw - 22},{by + 26} {bx + bw - 10},{by + 26} '
-               f'{bx + bw - 16},{by + 36}" fill="{CREAM}"/>')
-
+    out = [background(img, W, h, ident="bg"), glitch(ART, 4), embers((x + fx, y + fy), ART, 7)]
+    out.append(f'<rect x="{x + 10}" y="{under + 8:.0f}" width="24" height="2" fill="{RED}"/>')
+    out.append(gold(x + 40, f"{under + 13:.0f}", f"LV {PROFILE['level']} · NO. {SUBJECT_ID}", 11))
+    out.append(gold(x + 22, y + 262, PROFILE["name"], 11, -90))
+    out.append(f'<rect x="{x + 17}" y="{y + 272}" width="2" height="56" fill="{RED}"/>')
+    out.append(gold(x + w - 22, y + 80, PROFILE["slogan"], 10, 90))
+    out.append(f'<rect x="{x + w - 19}" y="{y + 282}" width="2" height="56" fill="{RED}"/>')
+    for k, line in enumerate(textwrap.wrap(PROFILE["quote"], 34)[:2]):
+        out.append(small(x + 14, y + 378 + k * 16, line, 11.5, CREAM))
+    out.append(f'<polygon class="lamp" points="{x + 216},{y + 386} {x + 226},{y + 386} {x + 221},{y + 394}" fill="{CREAM}"/>')
+    out.append(coin(CARD[0] + CARD[2] - 22, CARD[1] + CARD[3] - 26, 30, "orange", HORNBILL, flip=True))
     for project, box in zip(slots, boxes):
         out.append(banner(project, box))
-    out.append(f'<g transform="translate({W - 18} 20) rotate(90)">'
-               f'{display(0, 0, PROFILE["slogan"], 19, CREAM, spacing=2)}</g>')
-    return doc(W, h, f"ID card of {PROFILE['name'].title()} ({PROFILE['alias']}): {PROFILE['quote']} "
-                     f"Projects: {', '.join(p['title'].title() for p in PROFILE['projects'])}.", "\n".join(out))
+    return doc(W, h, f"ID card of {PROFILE['name'].title()} ({PROFILE['alias']}), level {int(PROFILE['level'])}: "
+                     f"{PROFILE['quote']} Projects: {', '.join(p['title'].title() for p in PROFILE['projects'])}.",
+               "\n".join(out))
 
 
 # --------------------------------------------------------------------------
@@ -226,12 +297,11 @@ def render_stack() -> str:
     h, s = 70 + len(rows) * 40, 1.6
     img = canvas(W, h, s, 60)
     img, (ix, iy, iw, ih) = tx.put_plate(img, (14, 10, W - 28, h - 24), s, 61)
-    for i, (tier, _, _) in enumerate(rows):
-        img = tx.coin(img, ix + 34, iy + 28 + i * 40, 14, s, tier, seed=70 + i, glow=tier != "black")
 
     out = [background(img, W, h)]
-    for i, (_, group, items) in enumerate(rows):
+    for i, (tier, group, items) in enumerate(rows):
         y = iy + 34 + i * 40
+        out.append(coin(ix + 34, y - 6, 14, tier, glow=tier != "black"))
         out.append(display(ix + 60, y, group, 15, AMBER, spacing=1.5))
         out.append(display(ix + 180, y, items, 17, CREAM, spacing=1))
         if i < len(rows) - 1:
@@ -240,7 +310,7 @@ def render_stack() -> str:
 
 
 def bake_activity() -> None:
-    """Paint the live activity panel's plates and its three streak coins into scripts/baked/."""
+    """Paint the live activity panel's plates into scripts/baked/activity.jpg."""
     s = 1.6
     img = canvas(WIDTH, HEIGHT, s, 7)
     for i, (box, metal) in enumerate(ACTIVITY_PLATES.values()):
@@ -248,15 +318,6 @@ def bake_activity() -> None:
         img, _ = tx.put_plate(img, box, s, 90 + i, metal=metal, panel=panel, rim=RIM)
     os.makedirs(BAKED, exist_ok=True)
     tx.save_jpeg(img, os.path.join(BAKED, "activity.jpg"))
-    for tier in ("black", "blue", "orange"):
-        rgb, a = tx.coin_layer(COIN_R, s, tier, seed=5)
-        glow = tx.GLOWS[tier]
-        # glow (or, for black, a drop shadow) as a translucent halo, so the PNG works on any panel
-        halo = (np.clip(tx.blur(a, 6 * s), 0, 1) * 0.9 if glow
-                else np.clip(tx.blur(tx.shift(a, 2 * s, 3 * s), 3 * s), 0, 1) * 0.6)
-        alpha = a + (1 - a) * halo
-        color = (rgb * a[..., None] + np.array(glow or (0, 0, 0)) * (halo * (1 - a))[..., None]) / np.maximum(alpha, 1e-4)[..., None]
-        Image.fromarray(np.dstack([tx.to8(color), tx.to8(alpha)])).save(os.path.join(BAKED, f"coin-{tier}.png"), optimize=True)
 
 
 # --------------------------------------------------------------------------

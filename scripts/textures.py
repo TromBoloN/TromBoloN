@@ -1,4 +1,4 @@
-"""Procedural raster art for the profile: lit metal, paper and thread, coins, painted scenes.
+"""Procedural raster art for the profile: lit metal, thread, worn print, the avatar, painted scenes.
 
 numpy + Pillow, used only when rendering locally (scripts/render_dossier.py). Pixels are
 computed at scale `s` (pixels per SVG unit) as float RGB arrays in 0..1, baked to JPEG and
@@ -14,7 +14,7 @@ import math
 import os
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "anton-subset.woff")
 PANEL = (0.12, 0.035, 0.028)
@@ -22,15 +22,8 @@ METALS = {
     "copper": ((0.30, 0.16, 0.08), (0.86, 0.56, 0.30)),
     "gold": ((0.36, 0.25, 0.06), (1.00, 0.80, 0.34)),
     "red": ((0.28, 0.06, 0.04), (0.82, 0.32, 0.22)),
-    "steel": ((0.20, 0.22, 0.26), (0.70, 0.75, 0.82)),
+    "gunmetal": ((0.07, 0.065, 0.07), (0.50, 0.47, 0.46)),
 }
-TIERS = {  # coin metals: black -> blue -> orange, like the game's coin tiers
-    "black": ((0.06, 0.06, 0.07), (0.42, 0.42, 0.46)),
-    "blue": ((0.05, 0.09, 0.40), (0.42, 0.60, 1.00)),
-    "sky": ((0.03, 0.20, 0.38), (0.48, 0.84, 1.00)),
-    "orange": ((0.40, 0.12, 0.03), (1.00, 0.62, 0.26)),
-}
-GLOWS = {"black": None, "blue": (0.25, 0.4, 1.0), "sky": (0.3, 0.75, 1.0), "orange": (1.0, 0.42, 0.1)}
 
 
 # --------------------------------------------------------------------------
@@ -299,75 +292,9 @@ def rail(img, y, thick, s, seed, metal="copper"):
     return mix(img, rgb, M)
 
 
-def coin_layer(r, s, tier="orange", letter=None, ring=(), seed=0):
-    """Embossed heptagon medallion: raised rim, recessed face, embossed monogram, engraved ring words.
-
-    Returns (rgb, alpha) on a square canvas of (2r + 30) SVG units, centred on the coin."""
-    R = r * s
-    P = int(2 * R + 30 * s)
-    c0 = P / 2
-
-    def hept(rr):
-        return [(c0 + rr * math.cos(math.radians(-90 + i * 360 / 7)),
-                 c0 + rr * math.sin(math.radians(-90 + i * 360 / 7))) for i in range(7)]
-
-    Mo, Mi = poly_mask(P, P, hept(R)), poly_mask(P, P, hept(R * 0.86))
-    Ml = np.clip(poly_mask(P, P, hept(R * 0.72)) - poly_mask(P, P, hept(R * 0.69)), 0, 1)
-    height = 0.55 * blur(Mo, 1.4 * s) + 0.25 * blur(Mo, 0.5 * s) - 0.3 * blur(Mi, 1.0 * s) - 0.12 * blur(Ml, 0.4 * s)
-
-    marks = Image.new("L", (P, P), 0)
-    if letter:
-        d = ImageDraw.Draw(marks)
-        bb = d.textbbox((0, 0), letter, font=font(R * 0.95))
-        d.text((c0 - (bb[0] + bb[2]) / 2, c0 - (bb[1] + bb[3]) / 2), letter, font=font(R * 0.95), fill=255)
-    L = np.asarray(marks, np.float32) / 255
-    words = Image.new("L", (P, P), 0)
-    rad = R * 0.86 * math.cos(math.pi / 7) - R * 0.1
-    for i, word in enumerate(ring[:7]):
-        a = math.radians(-90 + (i + 0.5) * 360 / 7)
-        tx, ty = c0 + rad * math.cos(a), c0 + rad * math.sin(a)
-        rot = math.degrees(a) + (90 if math.sin(a) < 0 else -90)  # bottom words stay upright
-        f = font(R * 0.14)
-        tb = ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), word, font=f)
-        tmp = Image.new("L", (tb[2] - tb[0] + 4, tb[3] - tb[1] + 4), 0)
-        ImageDraw.Draw(tmp).text((2 - tb[0], 2 - tb[1]), word, font=f, fill=255)
-        tmp = tmp.rotate(-rot, resample=Image.BICUBIC, expand=True)
-        words.paste(tmp, (int(tx - tmp.width / 2), int(ty - tmp.height / 2)), tmp)
-    Wm = np.asarray(words, np.float32) / 255
-    height += 0.5 * blur(L, 0.7 * s) - 0.2 * blur(Wm, 0.3 * s) + 0.015 * fbm(P, P, 3 * s, seed)
-    diff, spec = lighting(height, 8.5 * s)
-    lo, hi = (np.array(v, np.float32) for v in TIERS[tier])
-    alb = lo + (hi - lo) * (0.45 + 0.4 * fbm(P, P, 30 * s, seed + 1))[..., None]
-    alb = mix(alb, (1.0, 0.78, 0.3), np.clip(L * 1.2, 0, 1) * 0.85)
-    alb = mix(alb, (0.98, 0.92, 0.8), np.clip(Wm, 0, 1) * 0.55)
-    rgb = alb * (0.25 + 1.0 * diff)[..., None] + spec[..., None] * np.array([1.0, 0.9, 0.75]) * 0.8
-    return rgb, Mo
-
-
-def coin(img, cx, cy, r, s, tier="orange", letter=None, ring=(), seed=0, glow=True):
-    """Composite a coin (centre and radius in SVG units) with its shadow and tier glow."""
-    rgb, Mo = coin_layer(r, s, tier, letter, ring, seed)
-    c0 = Mo.shape[0] / 2
-    H, W = img.shape[:2]
-    X, Y = cx * s - c0, cy * s - c0
-    A = place((H, W), Mo, X, Y)
-    img = drop_shadow(img, A, s, 2, 3, 3, 0.6)
-    if glow and GLOWS[tier]:
-        img = img + np.clip(blur(A, 6 * s), 0, 1)[..., None] * np.array(GLOWS[tier]) * 0.9
-    return mix(img, place((H, W), rgb, X, Y), A)
-
-
 # --------------------------------------------------------------------------
-# paper, thread, collage, avatar
+# thread, print, avatar
 # --------------------------------------------------------------------------
-def paper(h, w, s, seed, base=(0.90, 0.86, 0.78)):
-    rgb = np.ones((h, w, 3), np.float32) * np.array(base, np.float32)
-    rgb *= (0.92 + 0.12 * fbm(h, w, 30 * s, seed))[..., None]
-    rgb *= (0.96 + 0.06 * noise(h, w, 0.8 * s, seed + 1, cell_x=14 * s))[..., None]  # fibres
-    stain = smoothstep(0.62, 0.85, fbm(h, w, 40 * s, seed + 2))
-    return mix(rgb, np.array(base) * np.array([0.82, 0.72, 0.58]), stain * 0.5)
-
-
 def draw_thread(img, lines, s, width=2.4, color=(0.80, 0.11, 0.08)):
     """Shaded thread (polylines in pixels): soft shadow, lit top-left edge, dark lower edge."""
     H, W = img.shape[:2]
@@ -394,30 +321,22 @@ def running_stitch(x0, y0, x1, y1, s, dash=8, gap=5):
     return segs
 
 
-def stitched_card(img, bx, band, s, seed):
-    """Paper frame sewn with red thread (running stitch, corner crosses, loose ends).
-
-    Returns (img, mask of the inner area)."""
-    H, W = img.shape[:2]
+def stitch_border(img, bx, inset, s, seed):
+    """Red thread sewn around a box (SVG units, `inset` in from its edge): running stitch,
+    cross stitches on the corners, loose ends."""
     rng = np.random.default_rng(seed)
-    x, y, w, h = (v * s for v in bx)
-    b = band * s
-    O = poly_mask(W, H, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)])
-    I = poly_mask(W, H, [(x + b, y + b), (x + w - b, y + b), (x + w - b, y + h - b), (x + b, y + h - b)])
-    img = drop_shadow(img, O, s, 3, 5, 6, 0.8)
-    pap = paper(H, W, s, seed) * (1 - 0.35 * np.clip(blur(1 - O + I, 2.5 * s), 0, 1))[..., None]
-    img = mix(img, halftone(pap, s, cell=3.5, strength=0.12), O - I)
-    img = mix(img, (0.035, 0.03, 0.04), I)
-    m, k = b / 2, 6 * s
-    segs = running_stitch(x + m, y + m, x + w - m, y + h - m, s)
-    for cx, cy in ((x + m, y + m), (x + w - m, y + m), (x + m, y + h - m), (x + w - m, y + h - m)):
+    x, y, w, h = bx
+    x0, y0, x1, y1 = (x + inset) * s, (y + inset) * s, (x + w - inset) * s, (y + h - inset) * s
+    k = 6 * s
+    segs = running_stitch(x0, y0, x1, y1, s)
+    for cx, cy in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
         segs += [[(cx - k, cy - k), (cx + k, cy + k)], [(cx + k, cy - k), (cx - k, cy + k)]]
     img = draw_thread(img, segs, s)
     loose = []
     for _ in range(3):
         top = rng.random() < 0.5
-        tx = x + rng.uniform(0.15, 0.85) * w
-        ty, d = (y + m, -1) if top else (y + h - m, 1)
+        tx = x0 + rng.uniform(0.15, 0.85) * (x1 - x0)
+        ty, d = (y0, -1) if top else (y1, 1)
         ctrl = [(tx, ty), (tx + rng.uniform(-14, 14) * s, ty + d * 10 * s),
                 (tx + rng.uniform(-20, 20) * s, ty + d * 16 * s), (tx + rng.uniform(-10, 10) * s, ty + d * rng.uniform(20, 34) * s)]
         pts = []
@@ -425,90 +344,31 @@ def stitched_card(img, bx, band, s, seed):
             t = i / 12
             pts.append(tuple(sum(math.comb(3, j) * (1 - t) ** (3 - j) * t ** j * ctrl[j][q] for j in range(4)) for q in (0, 1)))
         loose.append(pts)
-    return draw_thread(img, loose, s, 1.6), I
+    return draw_thread(img, loose, s, 1.6)
 
 
-KINDS = ("red", "paper", "slash", "steel", "red", "paper", "slash", "film")
-
-
-def scrap(kind, pw, ph, s, rng) -> Image.Image:
-    W_, H_ = max(2, int(pw * s)), max(2, int(ph * s))
-    seed = int(rng.integers(1_000_000))
-    if kind == "red":
-        rgb = halftone(paper(H_, W_, s, seed, (0.72, 0.12, 0.09)), s, cell=3.2, strength=0.55)
-    elif kind == "steel":
-        rgb = halftone(paper(H_, W_, s, seed, (0.18, 0.24, 0.58)), s, cell=3.0, strength=0.6)
-    elif kind == "paper":
-        rgb = paper(H_, W_, s, seed)
-    else:
-        rgb = np.ones((H_, W_, 3), np.float32) * np.array([0.08, 0.075, 0.09]) * (0.8 + 0.4 * fbm(H_, W_, 10 * s, seed))[..., None]
-    im = Image.fromarray(to8(rgb))
-    d = ImageDraw.Draw(im)
-    if kind == "paper":
-        for k in range(int(ph / 9) - 1):
-            d.rectangle([8 * s, (10 + 9 * k) * s, (8 + rng.uniform(20, pw - 16)) * s, (10 + 9 * k) * s + 2.4 * s], fill=(128, 116, 102))
-    elif kind == "slash":
-        for k in range(int(pw / 18) + 2):
-            d.line([((k * 18 - 10) * s, H_), ((k * 18 + 30) * s, 0)], fill=(222, 206, 180), width=max(1, int(rng.choice((1, 2, 4)) * s)))
-    elif kind == "film":
-        for k in range(int(pw / 12)):
-            for yy in (4 * s, ph * s - 9 * s):
-                d.rectangle([(6 + k * 12) * s, yy, (12 + k * 12) * s, yy + 5 * s], fill=(92, 88, 100))
-    return im.convert("RGBA")
-
-
-def collage(img, box, s, seed, n=16, clip=None, sizes=(70, 150, 50, 120)):
-    """Rotated scraps of paper, tone and film with soft shadows, scattered toward the box edges."""
+def distressed_text(img, text, x, y, size, color, s, seed, anchor="ls"):
+    """Worn print: Anton text (size and x, y in SVG units) eaten by blotchy wear and specks."""
     H, W = img.shape[:2]
-    rng = np.random.default_rng(seed)
-    x0, y0, w, h = box
-    for i in range(n):
-        pw, ph = rng.uniform(*sizes[:2]), rng.uniform(*sizes[2:])
-        edge = i % 4
-        px = x0 + (rng.uniform(-0.06, 0.12) * w if edge == 0 else rng.uniform(0.72, 0.92) * w if edge == 1 else rng.uniform(0, 0.8) * w)
-        py = y0 + (rng.uniform(-0.1, 0.1) * h if edge == 2 else rng.uniform(0.7, 0.95) * h if edge == 3 else rng.uniform(0, 0.75) * h)
-        im = scrap(KINDS[i % len(KINDS)], pw, ph, s, rng).rotate(rng.uniform(-14, 14), resample=Image.BICUBIC, expand=True)
-        layer = place((H, W), np.asarray(im, np.float32) / 255, px * s, py * s)
-        if clip is not None:
-            layer[..., 3] *= clip
-        img = layer_over(img, layer, s, 2, 3, 2.5, 0.55)
-    return img
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).text((x * s, y * s), text, font=font(size * s), fill=255, anchor=anchor)
+    M = np.asarray(m, np.float32) / 255
+    rough = smoothstep(0.35, 0.65, blur(M, 0.5 * s) + 0.35 * (fbm(H, W, 1.6 * s, seed, 2) - 0.5))
+    wear = 0.85 * smoothstep(0.5, 0.78, fbm(H, W, 12 * s, seed + 1)) + 0.9 * (np.random.default_rng(seed + 2).random((H, W)) > 0.93)
+    M = M * rough * np.clip(1 - wear, 0, 1)
+    img = img * (1 - 0.55 * np.clip(blur(shift(M, 1.5 * s, 2 * s), 1.2 * s), 0, 1))[..., None]
+    return mix(img, color, M)
 
 
-def ink_avatar(data: bytes, size: int):
-    """Greyscale manga treatment that keeps strong colour accents (the orange burn)."""
-    src = ImageOps.fit(Image.open(io.BytesIO(data)).convert("RGB"), (size, size), Image.LANCZOS)
+def ink_avatar(data: bytes, w: int, h: int, centering=(0.5, 0.5)):
+    """Red-duotone manga treatment (black shadows, blood-red mids, cream highlights) that keeps
+    strong colour accents such as the orange burn."""
+    src = ImageOps.fit(Image.open(io.BytesIO(data)).convert("RGB"), (w, h), Image.LANCZOS, centering=centering)
+    src = src.filter(ImageFilter.UnsharpMask(radius=3, percent=160, threshold=2))  # avatars are small; crisp the ink after upscaling
     grey = ImageEnhance.Contrast(ImageOps.grayscale(src)).enhance(1.35)
-    toned = ImageOps.colorize(grey, black="#0a090b", white="#ece4d4", mid="#77706a")
+    toned = ImageOps.colorize(grey, black="#0a0607", white="#efe4d2", mid="#8a1c14")
     sat = src.convert("HSV").split()[1].point(lambda v: 255 if v > 110 else int(v * 1.6) if v > 60 else 0)
     return np.asarray(Image.composite(ImageEnhance.Color(src).enhance(1.3), toned, sat), np.float32) / 255
-
-
-def avatar_badge(img, cx, cy, r, s, face, seed=0):
-    """Face in a sewn, rounded paper ring with a red glow. cx, cy, r in SVG units."""
-    H, W = img.shape[:2]
-    cx, cy, r = cx * s, cy * s, r * s
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    d = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
-    outer = r + 10 * s
-    disc = smoothstep(outer + 0.8, outer - 0.8, d)
-    img = img + (np.exp(-((d - outer - 3 * s) / (6 * s)) ** 2) * 0.85)[..., None] * np.array([0.95, 0.18, 0.08])
-    img = drop_shadow(img, disc, s, 2, 3, 4, 0.6)
-    band = disc * smoothstep(r + 1.2 * s, r + 2.2 * s, d)
-    t = np.clip((d - r - 2 * s) / (outer - r - 2 * s), 0, 1)
-    diff, spec = lighting(np.sin(np.pi * t) * band * 6 * s, 1.0)
-    ring = paper(H, W, s, seed) * (0.45 + 0.75 * diff)[..., None] + spec[..., None] * 0.15
-    img = mix(img, ring, band)
-    img = mix(img, (0.03, 0.025, 0.03), disc * (1 - band))
-    fd = smoothstep(r + 0.5, r - 0.5, d)
-    img = mix(img, place((H, W), face, cx - face.shape[1] / 2, cy - face.shape[0] / 2), fd)
-    img = inner_shadow(img, fd, s, 5, 0.65)
-    rr, segs = r + 6 * s, []
-    n = int(2 * math.pi * rr / (13 * s))
-    for i in range(n):
-        a0 = 2 * math.pi * i / n
-        segs.append([(cx + rr * math.cos(a), cy + rr * math.sin(a)) for a in np.linspace(a0, a0 + 2 * math.pi / n * 8 / 13, 4)])
-    return draw_thread(img, segs, s, 2.0)
 
 
 def machinery(w, h, s, seed):
