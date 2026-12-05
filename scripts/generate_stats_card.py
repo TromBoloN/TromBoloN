@@ -10,11 +10,13 @@ Usage:
     GH_TOKEN=... GH_USERNAME=TromBoloN python scripts/generate_stats_card.py
     python scripts/generate_stats_card.py --demo        # fake data, no token
 
-Only the Python standard library is used.
+Only the Python standard library is used. The painted plates and coins under the numbers
+are baked once by scripts/render_dossier.py into scripts/baked/.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import random
@@ -27,8 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dossier_style import (  # noqa: E402
-    AMBER, COPPER_LO, CREAM, MUTED, RED, RED_DIM, RED_HI, desk, display, doc,
-    coin, plate, tag,
+    AMBER, COPPER_LO, CREAM, MUTED, RED, RED_DIM, RED_HI, display, doc, tag,
 )
 
 API_URL = "https://api.github.com/graphql"
@@ -206,16 +207,39 @@ def demo_stats() -> dict:
 # --------------------------------------------------------------------------
 # Rendering: Activity panel (three numbers + the last 53 weeks)
 # --------------------------------------------------------------------------
-WIDTH = 860
+WIDTH, HEIGHT, TOP_H = 860, 334, 206
+RIM = 9  # each panel sits RIM inside its plate box
+# Plate boxes and metals; render_dossier.py paints them into scripts/baked/activity.jpg.
+ACTIVITY_PLATES = {
+    "numbers": ((14, 14, 290, TOP_H), "copper"),
+    "grid": ((320, 14, WIDTH - 334, TOP_H), "red"),
+    "languages": ((14, TOP_H + 24, WIDTH - 28, HEIGHT - TOP_H - 34), "copper"),
+}
+COIN_R = 11  # streak coin; baked as coin-<tier>.png spanning 2 * COIN_R + 30 (glow included)
+BAKED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baked")
+
+
+def baked(name: str) -> str:
+    """Data URI of a file render_dossier.py baked into scripts/baked/."""
+    path = os.path.join(BAKED, name)
+    try:
+        with open(path, "rb") as handle:
+            data = base64.b64encode(handle.read()).decode()
+    except OSError:
+        sys.exit(f"Missing {path}; run scripts/render_dossier.py once to bake it.")
+    return f"data:image/{'png' if name.endswith('.png') else 'jpeg'};base64,{data}"
+
+
+def panel(name: str) -> tuple[int, int, int, int]:
+    (x, y, w, h), _ = ACTIVITY_PLATES[name]
+    return x + RIM, y + RIM, w - 2 * RIM, h - 2 * RIM
 
 
 def render_activity(stats: dict) -> str:
-    w, h, top_h = WIDTH, 318, 206
-    out = [desk(w, h, seed=7)]
+    w, h = WIDTH, HEIGHT
+    out = [f'<image href="{baked("activity.jpg")}" x="0" y="0" width="{w}" height="{h}" preserveAspectRatio="none"/>']
 
-    # Numbers plate
-    svg, (ix, iy, iw, ih), _ = plate(14, 14, 290, top_h)
-    out.append(svg)
+    ix, iy, iw, ih = panel("numbers")
     rows = [
         (f'{stats["total"]:,}', "CONTRIBUTIONS"),
         (f'{stats["current"]}', "DAY STREAK"),
@@ -223,19 +247,18 @@ def render_activity(stats: dict) -> str:
     ]
     for i, (value, name) in enumerate(rows):
         y = iy + 50 + i * 56
-        out.append(f'<g class="in" style="animation-delay:{.2 * i:.1f}s">')
         out.append(display(ix + 24, y, value, 38, AMBER if i == 0 else CREAM, spacing=1))
         out.append(display(ix + iw - 22, y - 2, name, 14, MUTED, "end", spacing=1.5))
         if i == 1:  # streak coin climbs the tiers like the game's coins
             streak = stats["current"]
-            out.append(coin(ix + 120, y - 13, 11, "orange" if streak >= 30 else "blue" if streak >= 7 else "black", glow=streak >= 7))
-        out.append("</g>")
+            tier = "orange" if streak >= 30 else "blue" if streak >= 7 else "black"
+            span = 2 * COIN_R + 30
+            out.append(f'<image href="{baked(f"coin-{tier}.png")}" x="{ix + 120 - span / 2}" '
+                       f'y="{y - 13 - span / 2}" width="{span}" height="{span}"/>')
         if i < 2:
             out.append(f'<rect class="cr" x="{ix + 22}" y="{y + 14}" width="{iw - 44}" height="1.5" fill="{COPPER_LO}"/>')
 
-    # Year grid plate
-    svg, (gx0, gy0, gw, gh), _ = plate(320, 14, w - 334, top_h, metal="#7a2a1c", hi="#c0573b", lo="#3d120c", fill="#220806")
-    out.append(svg)
+    gx0, gy0, gw, gh = panel("grid")
     out.append(tag(gx0 + 14, gy0 + 14, "LAST 12 MONTHS", 13, RED))
 
     today = date.fromisoformat(stats["updated"])
@@ -268,9 +291,8 @@ def render_activity(stats: dict) -> str:
     present = sum(1 for c in counts if c > 0)
     out.append(display(gx0 + gw - 20, gy0 + gh - 20, f"{present} OF {len(counts)} DAYS PRESENT", 16, CREAM, "end", spacing=1.5))
 
-    # Languages plate (weighted by commits, last 12 months)
-    svg, (lx, ly, lw, lh), _ = plate(14, top_h + 24, w - 28, h - top_h - 34)
-    out.append(svg)
+    # Languages (weighted by commits, last 12 months)
+    lx, ly, lw, lh = panel("languages")
     out.append(display(lx + 18, ly + 26, "LANGUAGES", 14, AMBER, spacing=1.5))
     out.append(display(lx + lw - 18, ly + 26, "WEIGHTED BY COMMITS · 12 MO", 11, MUTED, "end", spacing=1.2))
     languages = stats["languages"]

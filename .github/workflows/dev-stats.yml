@@ -9,6 +9,7 @@ on:
       - scripts/generate_stats_card.py
       - scripts/dossier_style.py
       - scripts/fonts/**
+      - scripts/baked/**
       - .github/workflows/dev-stats.yml
 
 permissions:
