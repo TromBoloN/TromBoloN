@@ -5,7 +5,7 @@ and screws, oxblood panels, a dark desk of scattered papers behind it all,
 and a condensed display face (Anton, OFL, embedded) with hard outlines.
 Text is kept to a minimum: big titles, big numbers, little else.
 
-Rules: no gradients, no blur, no glow. Bevels are flat stepped layers.
+Rules: frames and bevels stay flat; glow and the gold gradient are for accents only.
 Only the Python standard library is used.
 """
 from __future__ import annotations
@@ -79,6 +79,20 @@ DEFS = f"""
 <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse">
   <rect x="0" y="0" width="1.4" height="1.4" fill="#000" opacity=".45"/>
 </pattern>
+<pattern id="tone" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+  <circle cx="2.5" cy="2.5" r="1.1" fill="#000" opacity=".5"/>
+</pattern>
+<filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+  <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b"/>
+  <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+</filter>
+<filter id="glow-soft" x="-40%" y="-40%" width="180%" height="180%">
+  <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="b"/>
+  <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+</filter>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#ffe07a"/><stop offset=".55" stop-color="#f2b630"/><stop offset="1" stop-color="#e0701e"/>
+</linearGradient>
 """
 
 
@@ -237,3 +251,84 @@ def emblem(cx: float, cy: float, r: float, color=COPPER_HI, eye=RED_HI) -> str:
         f'stroke="none" transform="rotate(45 {cx} {cy})"/></g>'
         "</g>"
     )
+
+
+# --------------------------------------------------------------------------
+# Hero pieces: stitched thread border, heptagon coins, embedded images
+# --------------------------------------------------------------------------
+THREAD = "#c4241c"
+PAPER = "#e4dccb"
+STEEL = "#8f9bab"
+STEEL_DK = "#3a4250"
+TIERS = {"black": ("#2a2a2c", "#5a5a5e"), "blue": ("#1f3fc4", "#5d86ff"),
+         "sky": ("#1b88d6", "#7cc8ff"), "orange": ("#d2591a", "#ff9a4a")}
+
+
+def stitched(x, y, w, h, band=14, seed=0) -> str:
+    """Paper frame sewn shut with red thread: running stitch, cross stitches, loose ends."""
+    rng = random.Random(seed)
+    m = band / 2
+    out = [
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{PAPER}"/>',
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{PAPER}" filter="url(#wear)" opacity=".8"/>',
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="url(#tone)" opacity=".35"/>',
+        f'<rect x="{x + band}" y="{y + band}" width="{w - 2 * band}" height="{h - 2 * band}" fill="#0b0a0c"/>',
+        f'<rect x="{x + .5}" y="{y + .5}" width="{w - 1}" height="{h - 1}" fill="none" stroke="#5c5448"/>',
+        f'<rect x="{x + m}" y="{y + m}" width="{w - band}" height="{h - band}" fill="none" stroke="{THREAD}" '
+        f'stroke-width="2.2" stroke-dasharray="8 5" stroke-linecap="round" filter="url(#glow-soft)"/>',
+    ]
+    for cx, cy in ((x + m, y + m), (x + w - m, y + m), (x + m, y + h - m), (x + w - m, y + h - m)):
+        out.append(f'<path d="M{cx - 6} {cy - 6}L{cx + 6} {cy + 6}M{cx + 6} {cy - 6}L{cx - 6} {cy + 6}" '
+                   f'stroke="{THREAD}" stroke-width="3" stroke-linecap="round"/>')
+    for _ in range(3):  # loose thread ends hanging off the frame
+        side = rng.choice(("top", "bottom"))
+        tx = x + rng.uniform(w * .15, w * .85)
+        ty = y + m if side == "top" else y + h - m
+        d = 1 if side == "bottom" else -1
+        out.append(f'<path d="M{tx:.0f} {ty}c{rng.uniform(-14, 14):.0f} {d * 10} {rng.uniform(-20, 20):.0f} {d * 14} '
+                   f'{rng.uniform(-10, 10):.0f} {d * rng.uniform(20, 34):.0f}" fill="none" stroke="{THREAD}" stroke-width="1.6"/>')
+    return "".join(out)
+
+
+def heptagon(cx, cy, r, rot=-90) -> str:
+    return " ".join(
+        f"{cx + r * math.cos(math.radians(rot + i * 360 / 7)):.1f},{cy + r * math.sin(math.radians(rot + i * 360 / 7)):.1f}"
+        for i in range(7)
+    )
+
+
+def coin(cx, cy, r, tier="orange", inner: str = "", glow=True) -> str:
+    """Bevelled heptagon medallion; `inner` is drawn in its face."""
+    face, hi = TIERS[tier]
+    flt = ' filter="url(#glow)"' if glow else ""
+    return (
+        f'<g>'
+        f'<polygon points="{heptagon(cx, cy, r)}" fill="{face}" opacity=".55"{flt}/>'
+        f'<polygon points="{heptagon(cx, cy, r)}" fill="{hi}" stroke="{OUTLINE}" stroke-width="2"/>'
+        f'<polygon points="{heptagon(cx + 1.5, cy + 2, r * .9)}" fill="{OUTLINE}" opacity=".5"/>'
+        f'<polygon points="{heptagon(cx, cy, r * .86)}" fill="{face}"/>'
+        f'<polygon points="{heptagon(cx, cy, r * .7)}" fill="none" stroke="{hi}" stroke-width="1.2" opacity=".7"/>'
+        f'{inner}</g>'
+    )
+
+
+def image_data(path_or_bytes, size: tuple[int, int] | None = None, ink: bool = False, quality=86) -> str:
+    """JPEG data URI. ink=True: greyscale manga treatment that keeps strong colour accents.
+
+    Needs Pillow (only render_dossier.py uses this, locally; the daily workflow does not).
+    """
+    import io
+
+    from PIL import Image, ImageEnhance, ImageOps
+
+    src = Image.open(path_or_bytes if not isinstance(path_or_bytes, bytes) else io.BytesIO(path_or_bytes)).convert("RGB")
+    if size:
+        src = ImageOps.fit(src, size, Image.LANCZOS)
+    if ink:
+        grey = ImageEnhance.Contrast(ImageOps.grayscale(src)).enhance(1.35)
+        toned = ImageOps.colorize(grey, black="#0a090b", white="#ece4d4", mid="#77706a")
+        sat = src.convert("HSV").split()[1].point(lambda v: 255 if v > 110 else int(v * 1.6) if v > 60 else 0)
+        src = Image.composite(ImageEnhance.Color(src).enhance(1.3), toned, sat)
+    buf = io.BytesIO()
+    src.save(buf, "JPEG", quality=quality, optimize=True)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()

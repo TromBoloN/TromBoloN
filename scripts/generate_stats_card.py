@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dossier_style import (  # noqa: E402
     AMBER, COPPER_LO, CREAM, MUTED, RED, RED_DIM, RED_HI, desk, display, doc,
-    plate, tag,
+    coin, plate, tag,
 )
 
 API_URL = "https://api.github.com/graphql"
@@ -210,11 +210,11 @@ WIDTH = 860
 
 
 def render_activity(stats: dict) -> str:
-    w, h = WIDTH, 236
+    w, h, top_h = WIDTH, 318, 206
     out = [desk(w, h, seed=7)]
 
     # Numbers plate
-    svg, (ix, iy, iw, ih), _ = plate(14, 14, 290, h - 30)
+    svg, (ix, iy, iw, ih), _ = plate(14, 14, 290, top_h)
     out.append(svg)
     rows = [
         (f'{stats["total"]:,}', "CONTRIBUTIONS"),
@@ -226,12 +226,15 @@ def render_activity(stats: dict) -> str:
         out.append(f'<g class="in" style="animation-delay:{.2 * i:.1f}s">')
         out.append(display(ix + 24, y, value, 38, AMBER if i == 0 else CREAM, spacing=1))
         out.append(display(ix + iw - 22, y - 2, name, 14, MUTED, "end", spacing=1.5))
+        if i == 1:  # streak coin climbs the tiers like the game's coins
+            streak = stats["current"]
+            out.append(coin(ix + 120, y - 13, 11, "orange" if streak >= 30 else "blue" if streak >= 7 else "black", glow=streak >= 7))
         out.append("</g>")
         if i < 2:
             out.append(f'<rect class="cr" x="{ix + 22}" y="{y + 14}" width="{iw - 44}" height="1.5" fill="{COPPER_LO}"/>')
 
     # Year grid plate
-    svg, (gx0, gy0, gw, gh), _ = plate(320, 14, w - 334, h - 30, metal="#7a2a1c", hi="#c0573b", lo="#3d120c", fill="#220806")
+    svg, (gx0, gy0, gw, gh), _ = plate(320, 14, w - 334, top_h, metal="#7a2a1c", hi="#c0573b", lo="#3d120c", fill="#220806")
     out.append(svg)
     out.append(tag(gx0 + 14, gy0 + 14, "LAST 12 MONTHS", 13, RED))
 
@@ -264,6 +267,22 @@ def render_activity(stats: dict) -> str:
 
     present = sum(1 for c in counts if c > 0)
     out.append(display(gx0 + gw - 20, gy0 + gh - 20, f"{present} OF {len(counts)} DAYS PRESENT", 16, CREAM, "end", spacing=1.5))
+
+    # Languages plate (weighted by commits, last 12 months)
+    svg, (lx, ly, lw, lh), _ = plate(14, top_h + 24, w - 28, h - top_h - 34)
+    out.append(svg)
+    out.append(display(lx + 18, ly + 26, "LANGUAGES", 14, AMBER, spacing=1.5))
+    out.append(display(lx + lw - 18, ly + 26, "WEIGHTED BY COMMITS · 12 MO", 11, MUTED, "end", spacing=1.2))
+    languages = stats["languages"]
+    bar_x, bar_w, cursor = lx + 18, lw - 36, lx + 18
+    for name, percent, color in languages:
+        seg = bar_w * percent / 100
+        out.append(f'<rect x="{cursor:.1f}" y="{ly + 36}" width="{max(seg - 2, 1):.1f}" height="10" fill="{color}" filter="url(#glow-soft)"/>')
+        if seg > 70:
+            out.append(display(cursor, ly + 66, f"{name} {percent:.0f}%", 13, CREAM, spacing=1))
+        cursor += seg
+    if not languages:
+        out.append(display(bar_x, ly + 50, "NO DATA YET", 13, MUTED))
 
     title = (
         f'{stats["total"]:,} contributions; current streak {stats["current"]} days, '
