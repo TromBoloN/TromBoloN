@@ -4,8 +4,6 @@
 .cr{shape-rendering:crispEdges}
 .lamp{animation:lamp 2.6s steps(1) infinite}
 @keyframes lamp{0%,100%{opacity:1}44%{opacity:.15}50%{opacity:1}56%{opacity:.15}62%{opacity:1}}
-.blink{animation:blink 5s steps(1) infinite}
-@keyframes blink{0%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
 .in{animation:in .6s steps(5) backwards}
 @keyframes in{from{opacity:0}to{opacity:1}}
 .sweep{animation:sweep 6s steps(30) infinite}

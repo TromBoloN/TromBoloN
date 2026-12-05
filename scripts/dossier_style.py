@@ -59,8 +59,6 @@ CSS = f"""{_font_face()}
 .cr{{shape-rendering:crispEdges}}
 .lamp{{animation:lamp 2.6s steps(1) infinite}}
 @keyframes lamp{{0%,100%{{opacity:1}}44%{{opacity:.15}}50%{{opacity:1}}56%{{opacity:.15}}62%{{opacity:1}}}}
-.blink{{animation:blink 5s steps(1) infinite}}
-@keyframes blink{{0%,100%{{transform:scaleY(1)}}96%{{transform:scaleY(.1)}}}}
 .in{{animation:in .6s steps(5) backwards}}
 @keyframes in{{from{{opacity:0}}to{{opacity:1}}}}
 .sweep{{animation:sweep 6s steps(30) infinite}}
@@ -227,32 +225,6 @@ def desk(width: int, height: int, seed: int = 1) -> str:
     return "\n".join(out)
 
 
-def emblem(cx: float, cy: float, r: float, color=COPPER_HI, eye=RED_HI) -> str:
-    """Invented seal: a gear around a watching eye."""
-    teeth, pts = 14, []
-    for i in range(teeth * 2):
-        radius = r if i % 2 == 0 else r * 0.84
-        for j in (-0.3, 0.3):
-            a = (i + j) * math.pi / teeth
-            pts.append(f"{cx + radius * math.cos(a):.1f},{cy + radius * math.sin(a):.1f}")
-    lens = " ".join(
-        f"{cx + dx * r:.1f},{cy + dy * r:.1f}"
-        for dx, dy in ((-.6, 0), (-.25, -.3), (.25, -.3), (.6, 0), (.25, .3), (-.25, .3))
-    )
-    p = r * 0.14
-    return (
-        f'<g stroke="{OUTLINE}" stroke-width="2">'
-        f'<polygon points="{" ".join(pts)}" fill="{COPPER}"/>'
-        f'<circle cx="{cx}" cy="{cy}" r="{r * .72:.1f}" fill="{COPPER_DK}"/>'
-        f'<circle cx="{cx}" cy="{cy}" r="{r * .72:.1f}" fill="none" stroke="{color}" stroke-width="1.2"/>'
-        f'<polygon points="{lens}" fill="{OXBLOOD_2}" stroke="{color}" stroke-width="1.5"/>'
-        f'<g class="blink" style="transform-origin:{cx}px {cy}px">'
-        f'<rect x="{cx - p:.1f}" y="{cy - p:.1f}" width="{2 * p:.1f}" height="{2 * p:.1f}" fill="{eye}" '
-        f'stroke="none" transform="rotate(45 {cx} {cy})"/></g>'
-        "</g>"
-    )
-
-
 # --------------------------------------------------------------------------
 # Hero pieces: stitched thread border, heptagon coins, embedded images
 # --------------------------------------------------------------------------
@@ -332,3 +304,19 @@ def image_data(path_or_bytes, size: tuple[int, int] | None = None, ink: bool = F
     buf = io.BytesIO()
     src.save(buf, "JPEG", quality=quality, optimize=True)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def seal(cx, cy, r, letter: str, ring: list[str], tier="orange") -> str:
+    """Personal coin: a monogram in the middle and one word per side, like the game's ring of sins."""
+    inner = [display(cx, cy + r * 0.3, letter, r * 0.95, "url(#gold)", "middle", 0)]
+    rad = r * 0.86 * math.cos(math.pi / 7) - r * 0.1
+    for i, word in enumerate(ring[:7]):
+        a = math.radians(-90 + (i + 0.5) * 360 / 7)
+        tx, ty = cx + rad * math.cos(a), cy + rad * math.sin(a)
+        rot = math.degrees(a) + (90 if math.sin(a) < 0 else -90)  # bottom words stay upright
+        inner.append(
+            f'<text x="{tx:.1f}" y="{ty:.1f}" class="d" font-size="{r * 0.13:.1f}" fill="{CREAM}" opacity=".85" '
+            f'text-anchor="middle" dominant-baseline="central" letter-spacing=".4" '
+            f'transform="rotate({rot:.1f} {tx:.1f} {ty:.1f})">{e(word)}</text>'
+        )
+    return coin(cx, cy, r, tier, "".join(inner))

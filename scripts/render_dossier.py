@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dossier_style import (  # noqa: E402
     AMBER, BG, COPPER_LO, CREAM, MUTED, OUTLINE, PAPER, RED, RED_DIM, RED_HI,
     STEEL, STEEL_DK, SUBJECT_ID, THREAD, coin, desk, display, display_width,
-    doc, e, emblem, image_data, plate, small, stitched, tag,
+    doc, e, image_data, plate, seal, small, stitched, tag,
 )
 
 PROFILE = {
@@ -29,7 +29,9 @@ PROFILE = {
     "level": "013",  # public repos; bump when it changes
     "avatar": "https://github.com/TromBoloN.png?size=460",
     "quote": "Usually builds for the web. Getting into system architecture.",
-    "slogan": "READ THE ERROR, SAVE THE BUILD",
+    "slogan": "MOSTLY BACKEND, SOMETIMES MAPS",
+    "monogram": "T",
+    "ring": ["PYTHON", "DJANGO", "NEXT.JS", "SUPABASE", "POSTGRES", "FASTAPI", "LEAFLET"],
     "projects": [
         {"file": "project-01.svg", "art": "podium", "active": True,
          "title": "MIT-WEEK 2026", "sub": "COMPETITION PORTAL",
@@ -251,10 +253,10 @@ def render_hero() -> str:
                    f'x="{ccx - r}" y="{ccy - r}" width="{2 * r}" height="{2 * r}"/>'
                    f'<rect x="{ccx - r}" y="{ccy - r}" width="{2 * r}" height="{2 * r}" fill="url(#tone)" opacity=".35"/></g>')
     else:
-        out.append(emblem(ccx, ccy, 70))
+        out.append(seal(ccx, ccy, 80, PROFILE["monogram"], PROFILE["ring"]))
 
     # seal coin and caption bar
-    out.append(coin(cx0 + 74, cy0 + ch - 66, 52, "orange", emblem(cx0 + 74, cy0 + ch - 64, 30)))
+    out.append(seal(cx0 + 74, cy0 + ch - 66, 52, PROFILE["monogram"], PROFILE["ring"]))
     bx, by, bw = cx0 + 140, cy0 + ch - 66, cw - 168
     out.append(f'<rect x="{bx}" y="{by}" width="{bw}" height="44" fill="#000" opacity=".8" stroke="{COPPER_LO}"/>')
     out.append(display(bx + 12, by + 18, PROFILE["name"], 12, AMBER, spacing=1.5))
